@@ -1,38 +1,43 @@
 import { useState } from "react";
 import { Plane, Bell, X, ChevronRight, Monitor } from "lucide-react";
+import { Link } from "react-router";
 import { reviewItems } from "../../data/mocks";
-import type { Workspace, ScenarioId } from "../../types/operations";
+import { addDays, formatDayMonth } from "../../data/operationalDate";
+import { routes } from "../../app/session";
+import type { ScenarioId } from "../../types/operations";
 import { Badge } from "../ui";
+import { OperationalDateSelector } from "./OperationalDateSelector";
 export function TopBar({
-  go,
   compact,
   setCompact,
-  setModal,
   onScenario,
+  operationalDate,
+  onOperationalDateChange,
 }: {
-  go: (workspace: Workspace) => void;
   compact: boolean;
   setCompact: (compact: boolean) => void;
-  setModal: (modal: "settings" | "network" | "profile" | "help") => void;
   onScenario: (id: ScenarioId) => void;
+  operationalDate: string;
+  onOperationalDateChange: (date: string) => void;
 }) {
   const [notifications, setNotifications] = useState(false);
   return (
     <header className="global-header">
-      <button
+      <Link
         className="brand"
-        onClick={() => go("Dashboard")}
+        to={routes.dashboard}
         aria-label="home"
       >
         <Plane size={25} />
         <span>
           <span className="brand-cortex">CrewOps Recovery Copilot</span>
         </span>
-      </button>
+      </Link>
       <div className="product-divider" />
       <span className="product-name">CREW OPERATIONS</span>
       <Badge tone="blue">ADVISOR</Badge>
       <div className="header-right">
+        <OperationalDateSelector value={operationalDate} onChange={onOperationalDateChange} />
         <div className="data-health">
           <span className="live-dot" />
           <span>Operational data loaded</span>
@@ -73,7 +78,7 @@ export function TopBar({
                     <strong>
                       {item.flight} · {item.role}
                     </strong>
-                    <small>{item.date} · Awaiting review</small>
+                    <small>{formatDayMonth(addDays(operationalDate, item.dayOffset))} · Awaiting review</small>
                   </span>
                   <ChevronRight size={13} />
                 </button>
@@ -96,13 +101,14 @@ export function TopBar({
         >
           <Monitor size={16} />
         </button>
-        <button
+        <Link
           className="top-avatar"
           aria-label="Open operator profile"
-          onClick={() => setModal("profile")}
+          title="Operator profile"
+          to={routes.profile}
         >
           AK
-        </button>
+        </Link>
       </div>
     </header>
   );

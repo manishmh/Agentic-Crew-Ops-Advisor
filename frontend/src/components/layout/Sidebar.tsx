@@ -7,21 +7,24 @@ import {
   Menu,
   CircleHelp,
   Settings,
+  ListChecks,
+  Network as NetworkIcon,
 } from "lucide-react";
+import { NavLink } from "react-router";
+import { routes } from "../../app/session";
+
 const rail = [
-  { label: "Dashboard", icon: LayoutDashboard },
-  { label: "Operations", icon: Plane },
-  { label: "Recovery / Exceptions", icon: GitBranch },
-  { label: "CrewOps AI", icon: Sparkles },
+  { label: "Dashboard", icon: LayoutDashboard, to: routes.dashboard },
+  { label: "Operations", icon: Plane, to: routes.timeline },
+  { label: "Recovery / Exceptions", icon: GitBranch, to: routes.dayBrief },
+  { label: "CrewOps AI", icon: Sparkles, to: routes.crewOps },
+  { label: "Review Queue", icon: ListChecks, to: routes.reviewQueue },
+  { label: "Network", icon: NetworkIcon, to: routes.network },
 ];
 export function Sidebar({
-  railActive,
-  railClick,
-  setModal,
+  onHelp,
 }: {
-  railActive: string;
-  railClick: (label: string) => void;
-  setModal: (modal: "settings" | "network" | "profile" | "help") => void;
+  onHelp: () => void;
 }) {
   const [expandedRail, setExpandedRail] = useState(false);
   return (
@@ -40,43 +43,47 @@ export function Sidebar({
       <div className="rail-section">
         <span className="rail-section-label">WORKSPACE</span>
         {rail.map((item) => (
-          <button
+          <NavLink
             key={item.label}
+            to={item.to}
+            end
             title={item.label}
             aria-label={item.label}
-            aria-current={railActive === item.label ? "page" : undefined}
-            className={railActive === item.label ? "active" : ""}
-            onClick={() => railClick(item.label)}
+            className={({ isActive }) => (isActive ? "active" : "")}
           >
             <item.icon size={19} />
             <span>{item.label}</span>
             {item.label === "Recovery / Exceptions" && (
               <i className="rail-alert" />
             )}
-          </button>
+          </NavLink>
         ))}
       </div>
       <div className="rail-bottom">
-        <button title="Help" aria-label="Help" onClick={() => setModal("help")}>
+        <button title="Help" aria-label="Help" onClick={onHelp}>
           <CircleHelp size={18} />
           <span>Help</span>
         </button>
-        <button
+        <NavLink
+          to={routes.settings}
+          end
           title="Settings"
           aria-label="Settings"
-          onClick={() => setModal("settings")}
+          className={({ isActive }) => (isActive ? "active" : "")}
         >
           <Settings size={18} />
           <span>Settings</span>
-        </button>
+        </NavLink>
         <div className="rail-divider" />
-        <button
+        <NavLink
+          to={routes.profile}
+          end
           className="rail-avatar"
           aria-label="Operator profile"
-          onClick={() => setModal("profile")}
+          title="Operator profile"
         >
           AK
-        </button>
+        </NavLink>
       </div>
     </nav>
   );

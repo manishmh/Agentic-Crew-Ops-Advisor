@@ -10,6 +10,10 @@ export function crewOpsApiUrl(path: string): string {
   return `${apiBaseUrl}${path}`;
 }
 
+function dateContext(payload: UnknownRecord): Pick<Scenario, "operationalDate"> {
+  return typeof payload.operationalDate === "string" ? { operationalDate: payload.operationalDate } : {};
+}
+
 function agentDisplay(payload: UnknownRecord): Pick<Scenario, "naturalLanguageAnswer" | "agent"> {
   const answer = typeof payload.naturalLanguageAnswer === "string" ? payload.naturalLanguageAnswer : undefined;
   if (payload.agent === undefined) return { naturalLanguageAnswer: answer };
@@ -235,6 +239,7 @@ export function mapSickCrewResponse(payload: unknown, query: string): Scenario {
   const assumptions = asArray(payload.assumptions, "assumptions").filter((assumption): assumption is string => typeof assumption === "string");
   return {
     ...agentDisplay(payload),
+    ...dateContext(payload),
     id: "sick",
     query,
     label: "Sick crew",
@@ -333,6 +338,7 @@ export function mapDelayResponse(payload: unknown, query: string): Scenario {
   }));
   return {
     ...agentDisplay(payload),
+    ...dateContext(payload),
     id: "delay", query, label: "Flight delay", live: true,
     summary: asString(payload.summary, "summary"),
     status: payload.consequences.recoveryRequired === true ? "RECOVERY REQUIRED" : "ABSORBED · LEGAL",
@@ -396,6 +402,7 @@ export function mapStationClosureResponse(payload: unknown, query: string): Scen
   const consequence = operationalConsequences.find(isRecord);
   return {
     ...agentDisplay(payload),
+    ...dateContext(payload),
     id: "closure", query, label: "Station closure", live: true,
     summary: asString(payload.summary, "summary"),
     status: consequences.recoveryRequired === true ? "RECOVERY REQUIRED" : "MODELED DELAY · LEGAL",
@@ -457,6 +464,7 @@ export function mapCertificationExpiryResponse(payload: unknown, query: string):
   const assumptions = asArray(payload.assumptions, "assumptions").filter((item): item is string => typeof item === "string");
   return {
     ...agentDisplay(payload),
+    ...dateContext(payload),
     id: "certification", query, label: "Certification expiry", live: true,
     summary: asString(payload.summary, "summary"),
     status: consequences.recoveryRequired === true ? "INVALID FOR DUTY" : "NO AFFECTED DUTY",
@@ -507,7 +515,7 @@ export function mapMultiSickResponse(payload: unknown, query: string): Scenario 
   const assumptions = asArray(payload.assumptions, "assumptions").filter((item): item is string => typeof item === "string");
   const totalEvidence = evidence.filter(isRecord).find((item) => isRecord(item.cost) && typeof item.reason === "string" && item.reason.startsWith("joint total"));
   const total = isRecord(totalEvidence) && isRecord(totalEvidence.cost) ? rupees(asNumber(totalEvidence.cost.total, "joint total")) : undefined;
-  return { ...agentDisplay(payload), id: "multi", query, label: "Multi-crew disruption", live: true, summary: asString(payload.summary, "summary"), status: payload.consequences.complete === true ? "COMPLETE PLAN" : "INCOMPLETE / UNRESOLVED", pairing: disruptions.map((item) => item.pairing).join(" / "), metrics: [{ label: "Unavailable crew", value: String(unavailable.length) }, { label: "Affected pairings", value: String(asArray(payload.consequences.affectedPairings, "affected pairings").length) }, { label: "Affected flights", value: String(affectedFlights.length) }, { label: "Plan status", value: payload.consequences.complete === true ? "Complete" : "Incomplete" }], flights: affectedFlights, alternatives: [], joint: disruptions, total, evidence: evidence.filter(isRecord).map((item) => ({ reason: typeof item.reason === "string" ? item.reason : "Deterministic joint recovery evidence.", ruleId: typeof item.ruleId === "string" ? item.ruleId : undefined, passed: typeof item.passed === "boolean" ? item.passed : undefined })), note: [...warnings, ...assumptions].join(" ") || undefined };
+  return { ...agentDisplay(payload), ...dateContext(payload), id: "multi", query, label: "Multi-crew disruption", live: true, summary: asString(payload.summary, "summary"), status: payload.consequences.complete === true ? "COMPLETE PLAN" : "INCOMPLETE / UNRESOLVED", pairing: disruptions.map((item) => item.pairing).join(" / "), metrics: [{ label: "Unavailable crew", value: String(unavailable.length) }, { label: "Affected pairings", value: String(asArray(payload.consequences.affectedPairings, "affected pairings").length) }, { label: "Affected flights", value: String(affectedFlights.length) }, { label: "Plan status", value: payload.consequences.complete === true ? "Complete" : "Incomplete" }], flights: affectedFlights, alternatives: [], joint: disruptions, total, evidence: evidence.filter(isRecord).map((item) => ({ reason: typeof item.reason === "string" ? item.reason : "Deterministic joint recovery evidence.", ruleId: typeof item.ruleId === "string" ? item.ruleId : undefined, passed: typeof item.passed === "boolean" ? item.passed : undefined })), note: [...warnings, ...assumptions].join(" ") || undefined };
 }
 
 export function mapCrewOpsResponse(payload: unknown, query: string): Scenario {
@@ -529,38 +537,44 @@ function errorMessage(value: unknown): string {
   return typeof value === "string" ? value : "CrewOps could not analyze this request.";
 }
 
-export async function querySickCrew(question: string, signal?: AbortSignal): Promise<Scenario> {
-  return queryLive(question, mapSickCrewResponse, signal);
+export interface CrewOpsQueryOptions {
+  signal?: AbortSignal;
+  /** Selected synthetic snapshot date (YYYY-MM-DD). Omitted only by legacy calls; the backend then defaults to today's UTC date. */
+  operationalDate?: string;
 }
 
-export async function queryDelay(question: string, signal?: AbortSignal): Promise<Scenario> {
-  return queryLive(question, mapDelayResponse, signal);
+export async function querySickCrew(question: string, options: CrewOpsQueryOptions = {}): Promise<Scenario> {
+  return queryLive(question, mapSickCrewResponse, options);
 }
 
-export async function queryStationClosure(question: string, signal?: AbortSignal): Promise<Scenario> {
-  return queryLive(question, mapStationClosureResponse, signal);
+export async function queryDelay(question: string, options: CrewOpsQueryOptions = {}): Promise<Scenario> {
+  return queryLive(question, mapDelayResponse, options);
 }
 
-export async function queryCertificationExpiry(question: string, signal?: AbortSignal): Promise<Scenario> {
-  return queryLive(question, mapCertificationExpiryResponse, signal);
+export async function queryStationClosure(question: string, options: CrewOpsQueryOptions = {}): Promise<Scenario> {
+  return queryLive(question, mapStationClosureResponse, options);
 }
 
-export async function queryMultiSick(question: string, signal?: AbortSignal): Promise<Scenario> {
-  return queryLive(question, mapMultiSickResponse, signal);
+export async function queryCertificationExpiry(question: string, options: CrewOpsQueryOptions = {}): Promise<Scenario> {
+  return queryLive(question, mapCertificationExpiryResponse, options);
 }
 
-export async function queryAgent(question: string, signal?: AbortSignal): Promise<Scenario> {
-  return queryLive(question, mapCrewOpsResponse, signal);
+export async function queryMultiSick(question: string, options: CrewOpsQueryOptions = {}): Promise<Scenario> {
+  return queryLive(question, mapMultiSickResponse, options);
 }
 
-async function queryLive(question: string, mapper: (payload: unknown, question: string) => Scenario, signal?: AbortSignal): Promise<Scenario> {
+export async function queryAgent(question: string, options: CrewOpsQueryOptions = {}): Promise<Scenario> {
+  return queryLive(question, mapCrewOpsResponse, options);
+}
+
+async function queryLive(question: string, mapper: (payload: unknown, question: string) => Scenario, options: CrewOpsQueryOptions = {}): Promise<Scenario> {
   let response: Response;
   try {
     response = await fetch(crewOpsApiUrl("/api/crewops/query"), {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ question }),
-      signal,
+      body: JSON.stringify(options.operationalDate === undefined ? { question } : { question, operationalDate: options.operationalDate }),
+      signal: options.signal,
     });
   } catch {
     throw new CrewOpsApiError("network", "The analysis service is temporarily unavailable. Please try again shortly.");

@@ -13,7 +13,8 @@ import {
   UserRoundMinus,
   Users,
 } from "lucide-react";
-import { cabinRows, metrics, operation, pilotRows } from "../../data/mocks";
+import { cabinRows, metrics, pilotRows } from "../../data/mocks";
+import { formatLongDate } from "../../data/operationalDate";
 import type { ScenarioId } from "../../types/operations";
 import { Badge, PanelTitle, TextLink } from "../ui";
 import { ReviewQueue } from "../timeline/ReviewQueue";
@@ -187,11 +188,13 @@ export function Dashboard({
   onTimeline,
   onNetwork,
   crewOnly = false,
+  operationalDate,
 }: {
   onScenario: (id: ScenarioId) => void;
   onTimeline: () => void;
   onNetwork: () => void;
   crewOnly?: boolean;
+  operationalDate: string;
 }) {
   return (
     <div className="workspace-scroll">
@@ -202,7 +205,7 @@ export function Dashboard({
           </div>
           <h1>{crewOnly ? "Crew compliance" : "Operations overview"}</h1>
           <p>
-            {operation.dateLabel} <span className="separator">/</span> Bengaluru
+            {formatLongDate(operationalDate)} <span className="separator">/</span> Bengaluru
             hub
           </p>
         </div>
@@ -304,7 +307,7 @@ export function Dashboard({
             </button>
           </div>
         </div>
-        <ReviewQueue onScenario={onScenario} />
+        <ReviewQueue onScenario={onScenario} operationalDate={operationalDate} />
       </div>
     </div>
   );

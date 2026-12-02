@@ -1,13 +1,16 @@
 import { useState } from "react";
 import { ArrowUpRight, CheckCheck, MapPin, Sparkles } from "lucide-react";
 import { reviewItems } from "../../data/mocks";
+import { addDays, formatDayMonth } from "../../data/operationalDate";
 import type { ScenarioId } from "../../types/operations";
 import { Badge } from "../ui";
 
 export function ReviewQueue({
   onScenario,
+  operationalDate,
 }: {
   onScenario: (id: ScenarioId) => void;
+  operationalDate: string;
 }) {
   const [tab, setTab] = useState("Review");
   return (
@@ -41,7 +44,7 @@ export function ReviewQueue({
                 <div className="spread">
                   <strong>
                     {item.flight}
-                    <span> / {item.date}</span>
+                    <span> / {formatDayMonth(addDays(operationalDate, item.dayOffset))}</span>
                   </strong>
                   <ArrowUpRight size={14} />
                 </div>

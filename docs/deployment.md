@@ -11,6 +11,8 @@ Import this repository and leave **Root Directory** set to the repository root. 
 - Health check: `/health`
 - Runtime: Node `>=22.12.0`
 
+Client-side routes (`/dashboard`, `/timeline`, `/day-brief`, `/crewops`, `/review-queue`, `/network`, `/profile`, `/settings`) are served by explicit SPA rewrites to `/index.html` in [vercel.json](../vercel.json), plus a guarded catch-all for unknown paths. `/api/*`, `/assets/*`, dotted asset files, and `/health` are never rewritten.
+
 Do not set `VITE_CREWOPS_API_BASE_URL` for this topology. Browser requests use the same-origin `/api/crewops/query` and `/health` routes.
 
 ## Environment variables

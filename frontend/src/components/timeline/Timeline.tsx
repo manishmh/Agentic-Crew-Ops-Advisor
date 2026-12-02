@@ -9,6 +9,7 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import { timelineFlights } from "../../data/mocks";
+import { addDays, formatDayMonth } from "../../data/operationalDate";
 import type { ScenarioId, TimelineFlight } from "../../types/operations";
 import { Badge, Modal } from "../ui";
 import { ReviewQueue } from "./ReviewQueue";
@@ -37,10 +38,13 @@ const hours = [
 export function Timeline({
   onScenario,
   onNetwork,
+  operationalDate,
 }: {
   onScenario: (id: ScenarioId) => void;
   onNetwork: () => void;
+  operationalDate: string;
 }) {
+  const flightDate = (dayOffset: number | undefined) => formatDayMonth(addDays(operationalDate, dayOffset ?? 0));
   const [block, setBlock] = useState(0);
   const [search, setSearch] = useState("");
   const [view, setView] = useState("Timeline");
@@ -278,15 +282,15 @@ export function Timeline({
           </div>
           <div className="panel-footer">
             <span>{rows.length} flights displayed · selected operational rotation</span>
-            <span>14 Sep · UTC</span>
+            <span>{formatDayMonth(operationalDate)} · UTC</span>
           </div>
         </section>
-        <ReviewQueue onScenario={onScenario} />
+        <ReviewQueue onScenario={onScenario} operationalDate={operationalDate} />
       </div>
       {selected && (
         <Modal
           title={`${selected.id} · Flight details`}
-          subtitle={`${selected.date} · ${selected.aircraft}`}
+          subtitle={`${flightDate(selected.dayOffset)} · ${selected.aircraft}`}
           onClose={() => setSelected(undefined)}
         >
           <div className="modal-body">

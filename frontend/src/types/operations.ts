@@ -87,12 +87,16 @@ export interface Scenario {
   note?: string;
   /** True when this display scenario was returned by the local deterministic API. */
   live?: boolean;
+  /** Synthetic snapshot date the analysis was computed against (YYYY-MM-DD). */
+  operationalDate?: string;
   naturalLanguageAnswer?: string;
   agent?: { plannerMs?: number; toolMs?: number; explainerMs?: number; plannerUsed: boolean; plannerFallback: boolean; explainerUsed: boolean; fallbackUsed: boolean };
 }
 export interface AssistantMessage {
   id: number;
   query: string;
+  /** Snapshot date the analysis was computed against (YYYY-MM-DD). */
+  operationalDate?: string;
   scenario?: Scenario;
   generic?: boolean;
   state?: "loading" | "error" | "empty";
@@ -101,6 +105,8 @@ export interface AssistantMessage {
 }
 export interface TimelineFlight extends AffectedFlight {
   date: string;
+  /** Calendar-day offset from the snapshot date (0 = snapshot day). */
+  dayOffset?: number;
   aircraft: string;
   crew: string;
   state: "normal" | "healthy" | "risk" | "critical";

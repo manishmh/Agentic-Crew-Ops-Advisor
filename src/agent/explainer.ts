@@ -112,6 +112,10 @@ export function explanationIsGrounded(text: string, result: CrewOpsQuerySuccess)
     if (/\breserve\b/i.test(sentence) && matching.length > 0 && matching.every((item) => !hasComponent(item, "reserve_callout"))) return false;
     if (/\bday[- ]off\b/i.test(sentence) && matching.length > 0 && matching.every((item) => !hasComponent(item, "dayoff_callout"))) return false;
   }
+  // ISO dates are operational claims: every one must come from the result,
+  // so the explainer can never invent a different operational date.
+  const isoDates = text.match(/\b\d{4}-\d{2}-\d{2}\b/g) ?? [];
+  if (isoDates.some((token) => !source.includes(token))) return false;
   // Unit-bearing values are operational claims; validate the number without trying
   // to police harmless prose or percentages that happen to contain a number.
   const values = numericValues(result);

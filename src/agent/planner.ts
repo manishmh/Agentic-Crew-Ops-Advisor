@@ -56,8 +56,19 @@ export const PLANNER_SCHEMA: Record<string, unknown> = {
   },
 };
 
-export async function planQuestion(provider: LlmProvider, question: string): Promise<PlannerPlan> {
-  const raw = await provider.generateStructured({ system: PLANNER_SYSTEM_PROMPT, user: question, schemaName: "crewops_plan", schema: PLANNER_SCHEMA });
+export interface PlannerContext {
+  /**
+   * Selected synthetic snapshot date (YYYY-MM-DD). Relative phrases in the
+   * question ("today", "tomorrow") resolve against it.
+   */
+  operationalDate?: string;
+}
+
+export async function planQuestion(provider: LlmProvider, question: string, context: PlannerContext = {}): Promise<PlannerPlan> {
+  const user = context.operationalDate
+    ? `[Synthetic operational context: snapshot date ${context.operationalDate} (UTC). Resolve "today" to ${context.operationalDate}. An explicit YYYY-MM-DD date in the request always wins over the snapshot date. Never invent dates.]\n${question}`
+    : question;
+  const raw = await provider.generateStructured({ system: PLANNER_SYSTEM_PROMPT, user, schemaName: "crewops_plan", schema: PLANNER_SCHEMA });
   const plan = validatePlannerPlan(raw);
   if (!plan) throw new Error("Planner returned an invalid structured plan");
   return plan;

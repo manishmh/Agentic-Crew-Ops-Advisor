@@ -4,6 +4,7 @@ import { isIP } from "node:net";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadOperationalGraph } from "../data/loader.js";
+import { createDateGraphCache, isValidOperationalDate, todayUtcDate } from "../data/rebase.js";
 import { createCrewOpsQueryService } from "./crewopsQuery.js";
 import { createAgentCrewOpsQueryService } from "../agent/service.js";
 import { createLlmProviderFromEnv, type LlmProvider } from "../agent/provider.js";
@@ -38,8 +39,10 @@ export function createCrewOpsServer(dataDir = resolve(process.cwd(), "data"), pr
   const config = options.config ?? serverConfig();
   const limit = createRateLimiter(config, options.now);
   const log = options.log ?? ((entry: RequestLog) => console.info(JSON.stringify(entry)));
-  const { graph } = loadOperationalGraph(dataDir);
-  const service = createAgentCrewOpsQueryService(graph, provider, createCrewOpsQueryService(graph));
+  // Canonical data loads once; each request resolves its own date-adjusted
+  // graph from the bounded per-date cache (shared, never mutated).
+  const { dataset } = loadOperationalGraph(dataDir);
+  const graphs = createDateGraphCache(dataset);
   const server = createServer(async (request, response) => {
     const started = performance.now();
     const entry: RequestLog = { requestId: randomUUID(), event: "request", status: 0, durationMs: 0 };
@@ -69,8 +72,15 @@ export function createCrewOpsServer(dataDir = resolve(process.cwd(), "data"), pr
     try { body = await readJson(request, config.maxBodyBytes); }
     catch (error) { return error instanceof BodyTooLarge ? fail(413, "INPUT_TOO_LARGE", "Your request is too long. Please shorten it and try again.") : fail(400, "INVALID_REQUEST", "Request body must be valid JSON."); }
     if (!body || typeof body !== "object" || Array.isArray(body) || typeof (body as { question?: unknown }).question !== "string" || !(body as { question: string }).question.trim()) return fail(400, "INVALID_REQUEST", "Enter a question or choose a live scenario.");
+    const rawDate = (body as { operationalDate?: unknown }).operationalDate;
+    // Older clients omit the field: default to today's UTC date, documented
+    // in the API contract. Malformed dates are a client error, never silent.
+    const operationalDate = rawDate === undefined ? todayUtcDate() : rawDate;
+    if (!isValidOperationalDate(operationalDate)) return fail(400, "INVALID_REQUEST", "operationalDate must be a real calendar date in YYYY-MM-DD format.");
     try {
-      const result = await service.query({ question: (body as { question: string }).question });
+      const { graph } = graphs.get(operationalDate);
+      const service = createAgentCrewOpsQueryService(graph, provider, createCrewOpsQueryService(graph, { operationalDate }), { operationalDate });
+      const result = await service.query({ question: (body as { question: string }).question, operationalDate });
       entry.event = result.success ? result.intent.type : result.error.code;
       entry.plannerFallback = result.agent.plannerFallback; entry.providerUsed = result.agent.plannerUsed;
       if (!result.success && result.error.code === "ANALYSIS_FAILED") return fail(422, "ANALYSIS_FAILED", "This scenario could not be analyzed. Try one of the guided scenarios.");

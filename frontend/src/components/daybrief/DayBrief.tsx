@@ -1,4 +1,5 @@
-import { briefPriorities } from "../../data/mocks";
+import { getBriefPriorities } from "../../data/mocks";
+import { formatDayMonth } from "../../data/operationalDate";
 import {
   ArrowRight,
   CalendarDays,
@@ -17,15 +18,17 @@ const priorityIcons = {
   delay: Clock3,
   certification: FileWarning,
 };
-const priorities = briefPriorities.map((item) => ({
-  ...item,
-  icon: priorityIcons[item.id],
-}));
 export function DayBrief({
   onScenario,
+  operationalDate,
 }: {
   onScenario: (id: ScenarioId) => void;
+  operationalDate: string;
 }) {
+  const priorities = getBriefPriorities(operationalDate).map((item) => ({
+    ...item,
+    icon: priorityIcons[item.id as keyof typeof priorityIcons],
+  }));
   return (
     <div className="workspace-scroll">
       <div className="workspace-heading">
@@ -35,7 +38,7 @@ export function DayBrief({
           </div>
           <h1>Your shift, in focus.</h1>
           <p>
-            Sep 14 · BLR Operations <span className="separator">/</span> Morning
+            {formatDayMonth(operationalDate)} · BLR Operations <span className="separator">/</span> Morning
             handover · 05:42 UTC
           </p>
         </div>
@@ -128,7 +131,7 @@ export function DayBrief({
         </div>
       </section>
       <div className="brief-footnote">
-        Prepared from the fixed synthetic snapshot · {operationNote}
+        Prepared from the synthetic snapshot for {formatDayMonth(operationalDate)} · {operationNote}
       </div>
     </div>
   );

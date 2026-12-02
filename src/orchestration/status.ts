@@ -6,11 +6,15 @@
 
 import type { Certification, Crew, DateStr, DutyClock, Reserve, RiskSignal } from "../domain/types.js";
 import type { OperationalGraph } from "../data/graph.js";
+import { CANONICAL_SNAPSHOT_DATE } from "../data/rebase.js";
 import { checkCertificationsOnDate } from "../rules/certification.js";
 import { fail, ok, type EvidenceItem, type ToolResult } from "./types.js";
 
-/** Dataset snapshot date: duty-clock history ends here. */
-export const SNAPSHOT_DATE: DateStr = "2026-09-14";
+/**
+ * Dataset snapshot date: duty-clock history ends here. Canonical default;
+ * callers analyzing a rebased graph pass that graph's operational date.
+ */
+export const SNAPSHOT_DATE: DateStr = CANONICAL_SNAPSHOT_DATE;
 
 export interface CrewStatusData {
   crew: Crew;

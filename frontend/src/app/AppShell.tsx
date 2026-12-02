@@ -1,28 +1,25 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Activity, ArrowRight, CalendarDays, ChevronLeft, Clock3, GitBranch, LayoutDashboard, ShieldCheck, Sparkles, X } from "lucide-react";
+import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { CrewOpsApiError, queryAgent } from "../api/crewops";
-import { Architecture, ProjectOverview } from "../components/ProjectOverview";
-import { CrewOpsWorkspace } from "../components/crewops/CrewOpsWorkspace";
+import { Architecture } from "../components/ProjectOverview";
 import { EvidenceDrawer } from "../components/crewops/EvidenceDrawer";
-import { Dashboard } from "../components/dashboard/Dashboard";
-import { DayBrief } from "../components/daybrief/DayBrief";
-import { Network } from "../components/layout/Network";
 import { Sidebar } from "../components/layout/Sidebar";
 import { TopBar } from "../components/layout/TopBar";
-import { Timeline } from "../components/timeline/Timeline";
 import { Badge, Modal } from "../components/ui";
-import { operation } from "../data/mocks";
-import { liveScenarios, product } from "../data/project";
+import { formatPeriodRange, formatShortDate, formatSnapshotLabel, loadOperationalDate, saveOperationalDate } from "../data/operationalDate";
+import { getLiveScenarios, product } from "../data/project";
 import { CrewOpsWelcome } from "../onboarding/CrewOpsWelcome";
 import { startCrewOpsTour } from "../onboarding/crewOpsTour";
 import { markOnboardingSkipped, shouldShowOnboardingWelcome } from "../onboarding/onboardingStorage";
-import type { AssistantMessage, RecoveryOption, Scenario, ScenarioId, Workspace } from "../types/operations";
+import type { AssistantMessage, RecoveryOption, Scenario, ScenarioId } from "../types/operations";
+import { loadCompactDisplay, routes, saveCompactDisplay, SessionContext, type SessionValue } from "./session";
 
-const tabs: { name: Workspace; icon: typeof LayoutDashboard }[] = [
-  { name: "Dashboard", icon: LayoutDashboard },
-  { name: "Timeline", icon: Activity },
-  { name: "Day Brief", icon: CalendarDays },
-  { name: "CrewOps AI", icon: Sparkles },
+const tabs: { name: string; to: string; icon: typeof LayoutDashboard; live?: boolean }[] = [
+  { name: "Dashboard", to: routes.dashboard, icon: LayoutDashboard },
+  { name: "Timeline", to: routes.timeline, icon: Activity },
+  { name: "Day Brief", to: routes.dayBrief, icon: CalendarDays },
+  { name: "CrewOps AI", to: routes.crewOps, icon: Sparkles, live: true },
 ];
 
 function errorPresentation(error: unknown) {
@@ -33,10 +30,9 @@ function errorPresentation(error: unknown) {
 }
 
 export function AppShell() {
-  const [overview, setOverview] = useState(true);
+  const location = useLocation();
+  const navigate = useNavigate();
   const [architecture, setArchitecture] = useState(false);
-  const [workspace, setWorkspace] = useState<Workspace>("Dashboard");
-  const [railActive, setRailActive] = useState("Dashboard");
   const [messages, setMessages] = useState<AssistantMessage[]>([]);
   const [activeId, setActiveId] = useState<number>();
   const [submitting, setSubmitting] = useState(false);
@@ -44,37 +40,43 @@ export function AppShell() {
   const messageId = useRef(0);
   const submittingRef = useRef(false);
   const [evidence, setEvidence] = useState<{ option: RecoveryOption; scenario: Scenario }>();
-  const [modal, setModal] = useState<"settings" | "network" | "profile" | "help">();
-  const [compact, setCompact] = useState(false);
-  const [date, setDate] = useState(operation.date);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [compact, setCompactState] = useState(loadCompactDisplay);
+  const setCompact = useCallback((next: boolean) => {
+    setCompactState(next);
+    saveCompactDisplay(next);
+  }, []);
+  // Shared operational (snapshot) date: defaults to today's UTC date on
+  // first visit, persists across refresh, validates stored values.
+  const [operationalDate, setOperationalDateState] = useState(loadOperationalDate);
+  const setOperationalDate = useCallback((next: string) => {
+    setOperationalDateState(next);
+    saveOperationalDate(next);
+  }, []);
   const [toast, setToast] = useState("");
   const [welcomeOpen, setWelcomeOpen] = useState(false);
 
-  const go = (next: Workspace) => {
-    setWorkspace(next);
-    setRailActive(next === "Timeline" ? "Operations" : next === "Day Brief" ? "Recovery / Exceptions" : next);
-  };
-  const startBlankAnalysis = () => {
-    setOverview(false);
-    go("CrewOps AI");
+  const isCrewOps = location.pathname === routes.crewOps;
+  const startBlankAnalysis = useCallback(() => {
+    navigate(routes.crewOps);
     setActiveId(0);
     setFocusToken(value => value + 1);
-  };
+  }, [navigate]);
 
   /** Single frontend execution path for typed and guided operational queries. */
-  const runQuery = async (question: string): Promise<boolean> => {
+  const runQuery = useCallback(async (question: string): Promise<boolean> => {
     const normalized = question.trim();
     if (!normalized || submittingRef.current) return false;
     submittingRef.current = true;
     setSubmitting(true);
     const id = ++messageId.current;
-    setMessages(current => [...current, { id, query: normalized, state: "loading" }]);
+    // The result belongs to the date selected at submit time.
+    const submittedDate = operationalDate;
+    setMessages(current => [...current, { id, query: normalized, operationalDate: submittedDate, state: "loading" }]);
     setActiveId(id);
-    setOverview(false);
-    go("CrewOps AI");
-    setDate(operation.date);
+    navigate(routes.crewOps);
     try {
-      const scenario = await queryAgent(normalized);
+      const scenario = await queryAgent(normalized, { operationalDate: submittedDate });
       setMessages(current => current.map(message => message.id === id ? { ...message, scenario, state: undefined } : message));
       return true;
     } catch (error) {
@@ -86,16 +88,22 @@ export function AppShell() {
       setSubmitting(false);
       setFocusToken(value => value + 1);
     }
-  };
-  const runScenario = (id: ScenarioId) => {
-    const guided = liveScenarios.find(item => item.id === id);
+  }, [navigate, operationalDate]);
+  const runScenario = useCallback((id: ScenarioId) => {
+    const guided = getLiveScenarios(operationalDate).find(item => item.id === id);
     if (!guided) {
       startBlankAnalysis();
       setToast("The duty-limit watchlist is informational. Choose a supported disruption analysis.");
       return;
     }
     void runQuery(guided.query);
-  };
+  }, [operationalDate, runQuery, startBlankAnalysis]);
+  const reopenAnalysis = useCallback((id: number) => {
+    const message = messages.find(item => item.id === id);
+    if (message?.operationalDate) setOperationalDate(message.operationalDate);
+    setActiveId(id);
+    navigate(routes.crewOps);
+  }, [messages, navigate, setOperationalDate]);
 
   useEffect(() => {
     if (!toast) return;
@@ -111,16 +119,16 @@ export function AppShell() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [startBlankAnalysis]);
   useEffect(() => {
-    const workspaceStable = !overview && workspace === "CrewOps AI" && !submitting && !architecture && !evidence && !modal;
+    const workspaceStable = isCrewOps && !submitting && !architecture && !evidence && !helpOpen;
     if (!workspaceStable || !shouldShowOnboardingWelcome()) return;
     const timer = window.setTimeout(() => setWelcomeOpen(true), 0);
     return () => window.clearTimeout(timer);
-  }, [architecture, evidence, modal, overview, submitting, workspace]);
+  }, [architecture, evidence, helpOpen, isCrewOps, submitting]);
 
   const launchTour = () => {
-    if (submitting || architecture || evidence || modal) return;
+    if (submitting || architecture || evidence || helpOpen) return;
     setWelcomeOpen(false);
     requestAnimationFrame(() => startCrewOpsTour());
   };
@@ -129,27 +137,42 @@ export function AppShell() {
     setWelcomeOpen(false);
   };
 
-  if (overview) return <><ProjectOverview onOpen={startBlankAnalysis} onArchitecture={() => setArchitecture(true)} />{architecture && <Architecture onClose={() => setArchitecture(false)} />}</>;
-
   const activeScenario = (messages.find(message => message.id === activeId) ?? messages.at(-1))?.scenario;
+  const session = useMemo<SessionValue>(() => ({
+    operationalDate,
+    setOperationalDate,
+    messages,
+    activeId,
+    setActiveId,
+    activeScenario,
+    runQuery,
+    runScenario,
+    startBlankAnalysis,
+    reopenAnalysis,
+    submitting,
+    focusToken,
+    compact,
+    setCompact,
+    openEvidence: (option, scenario) => setEvidence({ option, scenario }),
+    openArchitecture: () => setArchitecture(true),
+  }), [activeId, activeScenario, compact, focusToken, messages, operationalDate, reopenAnalysis, runQuery, runScenario, setCompact, setOperationalDate, startBlankAnalysis, submitting]);
+
   return (
+    <SessionContext.Provider value={session}>
     <div className={`app-shell ${compact ? "compact" : ""}`}>
-      <Sidebar railActive={railActive} railClick={label => {
-        setRailActive(label);
-        setWorkspace(label === "Operations" ? "Timeline" : label === "Recovery / Exceptions" ? "Day Brief" : label === "Crew" ? "Dashboard" : label as Workspace);
-      }} setModal={setModal} />
+      <Sidebar onHelp={() => setHelpOpen(true)} />
       <div className="shell-content">
-        <TopBar go={go} compact={compact} setCompact={setCompact} setModal={setModal} onScenario={runScenario} />
+        <TopBar compact={compact} setCompact={setCompact} onScenario={runScenario} operationalDate={operationalDate} onOperationalDateChange={setOperationalDate} />
         <div className="public-workspace-bar" data-tour="agent-principle">
-          <button className="text-link" onClick={() => setOverview(true)}><ChevronLeft size={14} /> Project overview</button>
+          <Link className="text-link" to={routes.overview}><ChevronLeft size={14} /> Project overview</Link>
           <span>{product.principle}</span>
           <button className="text-link" onClick={() => setArchitecture(true)}>Architecture <GitBranch size={14} /></button>
         </div>
         <div className="workspace-nav">
-          <nav aria-label="Workspaces">{tabs.map(tab => <button key={tab.name} onClick={() => go(tab.name)} className={workspace === tab.name ? "active" : ""}><tab.icon size={14} />{tab.name}{tab.name === "CrewOps AI" && <span className="new-tag">LIVE</span>}</button>)}</nav>
+          <nav aria-label="Workspaces">{tabs.map(tab => <NavLink key={tab.name} to={tab.to} end className={({ isActive }) => (isActive ? "active" : "")}><tab.icon size={14} />{tab.name}{tab.live && <span className="new-tag">LIVE</span>}</NavLink>)}</nav>
           <div className="workspace-context"><span className="live-dot" /> BLR OPERATIONS <span className="context-divider" /><Clock3 size={12} /> UTC</div>
         </div>
-        {workspace === "CrewOps AI" ? (
+        {isCrewOps ? (
           <div className="date-toolbar crewops-workspace-bar" data-tour="workspace">
             <div className="crewops-workspace-title">
               <strong>Crew recovery desk</strong>
@@ -157,36 +180,30 @@ export function AppShell() {
             </div>
             <div className="crewops-workspace-actions">
               <button className="text-link" disabled={submitting} onClick={launchTour}>How this works</button>
-              <button className="text-link" onClick={() => setModal("network")}><GitBranch size={14} /> Network view <ArrowRight size={13} /></button>
+              <Link className="text-link" to={routes.network}><GitBranch size={14} /> Network view <ArrowRight size={13} /></Link>
             </div>
           </div>
         ) : (
           <div className="date-toolbar">
-            <div className="inline"><CalendarDays size={14} /><span className="selected-date">{date}</span></div>
-            <div className="date-note"><span>Operational week</span><strong>14 — 20 Sep 2026</strong><Badge tone="muted">SYNTHETIC SNAPSHOT</Badge></div>
+            <div className="inline"><CalendarDays size={14} /><span className="selected-date">{formatShortDate(operationalDate)}</span></div>
+            <div className="date-note"><span>Operational week</span><strong>{formatPeriodRange(operationalDate)}</strong><Badge tone="muted">SYNTHETIC SNAPSHOT</Badge></div>
           </div>
         )}
         <div className="workspace-content">
-          {date !== operation.date ? <div className="no-snapshot"><CalendarDays size={32} /><h1>No operational snapshot for {date}</h1><p>The portfolio dataset includes an operational snapshot for 14 September 2026.</p><button className="button primary" onClick={() => setDate(operation.date)}>Return to Sep 14 <ArrowRight size={14} /></button></div>
-          : workspace === "Dashboard" ? <Dashboard key={railActive} crewOnly={railActive === "Crew"} onScenario={runScenario} onTimeline={() => go("Timeline")} onNetwork={() => setModal("network")} />
-          : workspace === "Timeline" ? <Timeline onScenario={runScenario} onNetwork={() => setModal("network")} />
-          : workspace === "Day Brief" ? <DayBrief onScenario={runScenario} />
-          : <CrewOpsWorkspace messages={messages} activeId={activeId} setActiveId={setActiveId} onEvidence={(option, scenario) => setEvidence({ option, scenario })} onRunQuery={runQuery} onNewBlank={startBlankAnalysis} submitting={submitting} focusToken={focusToken} />}
+          <Outlet />
         </div>
-        <footer className="status-bar"><span><span className="live-dot" /> Analysis service ready</span><span>{product.name.toUpperCase()} <i /> {operation.snapshot} <i /> SYNTHETIC OPERATIONAL DATASET</span></footer>
+        <footer className="status-bar"><span><span className="live-dot" /> Analysis service ready</span><span>{product.name.toUpperCase()} <i /> {formatSnapshotLabel(operationalDate)} <i /> SYNTHETIC OPERATIONAL DATASET</span></footer>
       </div>
       {evidence && <EvidenceDrawer {...evidence} onClose={() => setEvidence(undefined)} />}
       {architecture && <Architecture onClose={() => setArchitecture(false)} />}
-      {modal && <Modal title={modal === "network" ? "Operational network" : modal === "settings" ? "Workspace settings" : modal === "help" ? `Welcome to ${product.name}` : "Operations controller"} subtitle={modal === "network" ? "8 stations · BLR hub · schematic view" : `${product.name} · Crew Operations`} onClose={() => setModal(undefined)}>
+      {helpOpen && <Modal title={`Welcome to ${product.name}`} subtitle={`${product.name} · Crew Operations`} onClose={() => setHelpOpen(false)}>
         <div className="modal-body">
-          {modal === "network" ? <Network closed={activeScenario?.id === "closure"} onClosure={() => { setModal(undefined); runScenario("closure"); }} />
-          : modal === "settings" ? <><div className="settings-row"><div><strong>Compact display</strong><p>Reduce table row spacing for a denser workspace.</p></div><button role="switch" aria-checked={compact} aria-label="Compact display" className={`switch ${compact ? "on" : ""}`} onClick={() => setCompact(!compact)}><span /></button></div><div className="settings-row"><span>Time convention</span><Badge tone="blue">UTC</Badge></div><div className="settings-row"><span>Data source</span><Badge tone="warning">SYNTHETIC DATASET</Badge></div><p className="muted">Operational analyses use the backend API. The displayed schedule is a fixed synthetic snapshot and no airline systems are connected.</p></>
-          : modal === "profile" ? <><div className="profile-identity"><span className="profile-avatar">AK</span><div><h3>A. Kumar</h3><p>Operations Controller · Bengaluru</p></div></div><div className="settings-row"><span>Workspace access</span><Badge tone="blue">PORTFOLIO OPERATOR</Badge></div><div className="settings-row"><span>Active shift</span><strong>06:00–14:00 UTC</strong></div></>
-          : <><p>Review flight coverage on the dashboard, explore the timeline, or open CrewOps AI to examine a disruption.</p><div className="help-steps"><span><LayoutDashboard size={17} /> Review the operational snapshot</span><span><Sparkles size={17} /> Choose one of five live analyses</span><span><ShieldCheck size={17} /> Inspect legal recovery and evidence</span></div><button className="button primary" onClick={() => { setModal(undefined); runScenario("sick"); }}>Analyze a sick-crew disruption <ArrowRight size={14} /></button></>}
+          <p>Review flight coverage on the dashboard, explore the timeline, or open CrewOps AI to examine a disruption.</p><div className="help-steps"><span><LayoutDashboard size={17} /> Review the operational snapshot</span><span><Sparkles size={17} /> Choose one of five live analyses</span><span><ShieldCheck size={17} /> Inspect legal recovery and evidence</span></div><button className="button primary" onClick={() => { setHelpOpen(false); runScenario("sick"); }}>Analyze a sick-crew disruption <ArrowRight size={14} /></button>
         </div>
       </Modal>}
       {toast && <div className="toast" role="status"><ShieldCheck size={16} />{toast}<button className="icon-button" aria-label="Dismiss notification" onClick={() => setToast("")}><X size={13} /></button></div>}
       <CrewOpsWelcome open={welcomeOpen} onTakeTour={launchTour} onExplore={skipWelcome} />
     </div>
+    </SessionContext.Provider>
   );
 }

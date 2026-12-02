@@ -5,6 +5,7 @@ import type {
   ScenarioId,
   TimelineFlight,
 } from "../types/operations";
+import { addDays, formatDayMonth } from "./operationalDate.js";
 
 export const briefPriorities = [
   {
@@ -35,6 +36,21 @@ export const briefPriorities = [
     action: "Resolve C-5417 certification issue",
   },
 ];
+
+/**
+ * Day-brief priorities for a selected operational date. The certification
+ * item keeps its canonical relative offsets: expiry at snapshot + 3 days,
+ * affected duty at snapshot + 5 days.
+ */
+export function getBriefPriorities(operationalDate: string) {
+  const expiry = formatDayMonth(addDays(operationalDate, 3));
+  const duty = formatDayMonth(addDays(operationalDate, 5));
+  return briefPriorities.map((item) =>
+    item.id === "certification"
+      ? { ...item, context: `Recurrent training · valid through ${expiry}`, detail: `Future assignment on ${duty} is affected` }
+      : { ...item },
+  );
+}
 
 export const operation = {
   date: "2026-09-14",
@@ -575,6 +591,7 @@ export const timelineFlights: TimelineFlight[] = [
   {
     id: "DX401",
     date: "Sep 14",
+    dayOffset: 0,
     origin: "BLR",
     destination: "BOM",
     departure: "06:00",
@@ -591,6 +608,7 @@ export const timelineFlights: TimelineFlight[] = [
   {
     id: "DX402",
     date: "Sep 14",
+    dayOffset: 0,
     origin: "BOM",
     destination: "BLR",
     departure: "08:50",
@@ -607,6 +625,7 @@ export const timelineFlights: TimelineFlight[] = [
   {
     id: "DX412",
     date: "Sep 14",
+    dayOffset: 0,
     origin: "BLR",
     destination: "HYD",
     departure: "09:00",
@@ -623,6 +642,7 @@ export const timelineFlights: TimelineFlight[] = [
   {
     id: "DX413",
     date: "Sep 14",
+    dayOffset: 0,
     origin: "HYD",
     destination: "BLR",
     departure: "11:00",
@@ -639,6 +659,7 @@ export const timelineFlights: TimelineFlight[] = [
   {
     id: "DX588",
     date: "Sep 14",
+    dayOffset: 0,
     origin: "BLR",
     destination: "CCU",
     departure: "12:40",
@@ -655,6 +676,7 @@ export const timelineFlights: TimelineFlight[] = [
   {
     id: "DX589",
     date: "Sep 14",
+    dayOffset: 0,
     origin: "CCU",
     destination: "BLR",
     departure: "16:00",
@@ -671,6 +693,7 @@ export const timelineFlights: TimelineFlight[] = [
   {
     id: "DX590",
     date: "Sep 14",
+    dayOffset: 0,
     origin: "BLR",
     destination: "MAA",
     departure: "18:20",
@@ -687,6 +710,7 @@ export const timelineFlights: TimelineFlight[] = [
   {
     id: "DX591",
     date: "Sep 14",
+    dayOffset: 0,
     origin: "MAA",
     destination: "BLR",
     departure: "20:10",
@@ -703,6 +727,7 @@ export const timelineFlights: TimelineFlight[] = [
   {
     id: "DX615",
     date: "Sep 14",
+    dayOffset: 0,
     origin: "BLR",
     destination: "COK",
     departure: "21:10",
@@ -719,6 +744,7 @@ export const timelineFlights: TimelineFlight[] = [
   {
     id: "DX616",
     date: "Sep 14",
+    dayOffset: 0,
     origin: "COK",
     destination: "BLR",
     departure: "22:50",
@@ -737,6 +763,7 @@ export const reviewItems = [
   {
     flight: "DX412",
     date: "Sep 14",
+    dayOffset: 0,
     role: "Captain",
     pairing: "P-2291",
     scenario: "sick" as const,
@@ -744,6 +771,7 @@ export const reviewItems = [
   {
     flight: "DX589",
     date: "Sep 15",
+    dayOffset: 1,
     role: "First Officer",
     pairing: "P-2212",
     scenario: "multi" as const,
@@ -751,6 +779,7 @@ export const reviewItems = [
   {
     flight: "DX588",
     date: "Sep 19",
+    dayOffset: 5,
     role: "Cabin Crew",
     pairing: "P-2248",
     scenario: "certification" as const,

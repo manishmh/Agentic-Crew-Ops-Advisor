@@ -4,6 +4,8 @@
  * the orchestration/recovery layers forward without recalculating them.
  */
 import type { OperationalGraph } from "../data/graph.js";
+import { deriveOperationalDate, isValidOperationalDate } from "../data/rebase.js";
+import { addDays } from "../data/time.js";
 import { analyzeSickCrew } from "../orchestration/sickCrew.js";
 import { analyzeDelay } from "../orchestration/delay.js";
 import { analyzeDisruption, type CertificationExpiryData, type MultiSickData, type StationClosureData } from "../orchestration/disruptions.js";
@@ -13,6 +15,12 @@ import type { EvidenceItem } from "../orchestration/types.js";
 
 export interface CrewOpsQueryRequest {
   question: string;
+  /**
+   * Selected synthetic snapshot date (YYYY-MM-DD). Relative language such
+   * as "today"/"tomorrow" resolves against it, and unqualified analyses
+   * default to it. The caller must supply the graph built for this date.
+   */
+  operationalDate?: string;
 }
 
 export interface CrewOpsQueryFailure {
@@ -22,6 +30,8 @@ export interface CrewOpsQueryFailure {
 
 export interface CrewOpsQuerySuccess {
   success: true;
+  /** Synthetic snapshot date the analysis was computed against. */
+  operationalDate: string;
   intent: { type: "SICK_CREW" | "DELAY" | "STATION_CLOSURE" | "CERT_EXPIRY" | "MULTI_SICK"; interpreted: string };
   entities: Record<string, unknown>;
   summary: string;
@@ -228,6 +238,7 @@ function adaptStationClosure(
   summary: string,
   evidence: EvidenceItem[],
   warnings: string[],
+  closureDate: string,
   operationalDate: string,
 ): CrewOpsQuerySuccess {
   const requirements = data.recoveryRequirements;
@@ -251,10 +262,11 @@ function adaptStationClosure(
   }
   return {
     success: true,
+    operationalDate,
     intent: { type: "STATION_CLOSURE", interpreted: `${data.station} closed ${data.closureWindow.startUtc}–${data.closureWindow.endUtc}` },
     entities: {
       station: data.station,
-      operationalDate,
+      operationalDate: closureDate,
       closureStartUtc: data.closureWindow.startUtc,
       closureEndUtc: data.closureWindow.endUtc,
       boundarySemantics: data.closureWindow.boundarySemantics,
@@ -289,7 +301,7 @@ function adaptStationClosure(
     },
     evidence,
     warnings,
-    assumptions: ["Closure times are UTC. Unqualified closure dates use the application dataset operational date; an ISO date in the question overrides it."],
+    assumptions: ["Closure times are UTC. Unqualified closure dates use the selected operational date; an ISO date in the question overrides it."],
   };
 }
 
@@ -299,6 +311,7 @@ function adaptCertificationExpiry(
   summary: string,
   evidence: EvidenceItem[],
   warnings: string[],
+  operationalDate: string,
 ): CrewOpsQuerySuccess {
   const crew = graph.crewById.get(data.crewId);
   const certifications = (graph.certificationsByCrew.get(data.crewId) ?? [])
@@ -312,6 +325,7 @@ function adaptCertificationExpiry(
   const recommended = options.find((option) => option.kind === "cover" && option.legal === true);
   return {
     success: true,
+    operationalDate,
     intent: { type: "CERT_EXPIRY", interpreted: `${data.crewId} certification expiry assessed from ${data.effectiveDate}` },
     entities: { crewId: data.crewId, crewName: crew?.name, role: data.crewRole, certificationType: data.certificationType, certifications, effectiveDate: data.effectiveDate },
     summary,
@@ -338,10 +352,11 @@ function adaptCertificationExpiry(
   };
 }
 
-function adaptMultiSick(graph: OperationalGraph, data: MultiSickData, summary: string, evidence: EvidenceItem[], warnings: string[]): CrewOpsQuerySuccess {
+function adaptMultiSick(graph: OperationalGraph, data: MultiSickData, summary: string, evidence: EvidenceItem[], warnings: string[], operationalDate: string): CrewOpsQuerySuccess {
   const selectedByPairing = new Map(data.jointPlan.assignments.map((assignment) => [assignment.pairingId, assignment]));
   return {
     success: true,
+    operationalDate,
     intent: { type: "MULTI_SICK", interpreted: `${data.disruptions.length} simultaneous sick calls assessed jointly` },
     entities: { unavailableCrew: data.disruptions.map((disruption) => ({ crewId: disruption.crewId, crewName: graph.crewById.get(disruption.crewId)?.name, role: disruption.role })), unavailableCrewCount: data.disruptions.length },
     summary,
@@ -365,24 +380,74 @@ function adaptMultiSick(graph: OperationalGraph, data: MultiSickData, summary: s
   };
 }
 
-export function createCrewOpsQueryService(graph: OperationalGraph) {
-  // The API has no date field by design. Match the application snapshot by
-  // resolving an unqualified closure to the first operational date in the
-  // loaded deterministic dataset; callers can provide an ISO date explicitly.
-  const operationalDate = graph.flights.map((flight) => flight.date).sort()[0];
+/**
+ * Resolve whole-word relative date phrases against the selected snapshot.
+ * "today" is the snapshot date D; "tomorrow" is D+1. Substitution happens
+ * before entity extraction so every downstream parser sees explicit dates.
+ */
+function resolveRelativeDates(question: string, operationalDate: string): string {
+  return question
+    .replace(/\btoday\b/gi, operationalDate)
+    .replace(/\btomorrow\b/gi, addDays(operationalDate, 1));
+}
+
+/**
+ * Explicit ISO dates outside the selected 7-day period cannot be resolved
+ * reliably against the rebased snapshot. Returns a clarification failure
+ * naming the usable period instead of substituting a different date.
+ */
+export function outOfPeriodFailure(question: string, operationalDate: string): CrewOpsQueryFailure | undefined {
+  const periodEnd = addDays(operationalDate, 6);
+  const mentioned = question.match(/\b\d{4}-\d{2}-\d{2}\b/g) ?? [];
+  const outside = mentioned.find((date) => isValidOperationalDate(date) && (date < operationalDate || date > periodEnd));
+  if (!outside) return undefined;
   return {
+    success: false,
+    error: {
+      code: "CLARIFICATION_REQUIRED",
+      message: `${outside} is outside the selected 7-day operational period (${operationalDate} to ${periodEnd}). Re-run with a date inside the period or change the selected operational date.`,
+    },
+  };
+}
+
+export interface CrewOpsQueryServiceOptions {
+  /**
+   * Snapshot date the supplied graph was built for. Defaults to the
+   * earliest flight date in the graph.
+   */
+  operationalDate?: string;
+}
+
+export function createCrewOpsQueryService(graph: OperationalGraph, options: CrewOpsQueryServiceOptions = {}) {
+  const serviceDate = options.operationalDate ?? deriveOperationalDate(graph);
+  if (!isValidOperationalDate(serviceDate)) {
+    throw new Error(`Invalid service operational date: ${JSON.stringify(serviceDate)}`);
+  }
+  return {
+    /** Snapshot date this service instance evaluates against by default. */
+    operationalDate: serviceDate,
     query(request: CrewOpsQueryRequest): CrewOpsQueryResponse {
       if (!request || typeof request.question !== "string" || request.question.trim().length === 0) {
         return { success: false, error: { code: "INVALID_REQUEST", message: "question must be a non-empty string" } };
       }
-      const multi = extractMultiSick(graph, request.question, operationalDate);
+      const operationalDate = request.operationalDate ?? serviceDate;
+      if (!isValidOperationalDate(operationalDate)) {
+        return { success: false, error: { code: "INVALID_REQUEST", message: `operationalDate must be a real calendar date in YYYY-MM-DD format, got ${JSON.stringify(request.operationalDate)}` } };
+      }
+      if (operationalDate !== serviceDate) {
+        return { success: false, error: { code: "INVALID_REQUEST", message: `operationalDate ${operationalDate} does not match the loaded operational snapshot (${serviceDate})` } };
+      }
+      const question = resolveRelativeDates(request.question, operationalDate);
+      const outOfPeriod = outOfPeriodFailure(question, operationalDate);
+      if (outOfPeriod) return outOfPeriod;
+      const multi = extractMultiSick(graph, question, operationalDate);
       if (multi) {
         if ("error" in multi) return { success: false, error: { code: "INVALID_REQUEST", message: multi.error } };
         const result = analyzeDisruption(graph, { type: "MULTI_SICK", events: multi.events });
         if (!result.success || result.data.kind !== "multi") return { success: false, error: { code: "ANALYSIS_FAILED", message: result.success ? "multi-sick analysis returned an unexpected result" : (result.error ?? result.summary) } };
-        return adaptMultiSick(graph, result.data, result.summary, result.evidence, result.warnings);
+        return adaptMultiSick(graph, result.data, result.summary, result.evidence, result.warnings, operationalDate);
       }
-      const crewId = extractSickCrew(request.question);
+      const crewId = extractSickCrew(question);
       if (crewId) {
         const result = analyzeSickCrew(graph, { crewId });
         if (!result.success) {
@@ -408,6 +473,7 @@ export function createCrewOpsQueryService(graph: OperationalGraph) {
         const recommended = options.find((option) => option.kind === "cover" && option.legal === true);
         return {
           success: true,
+          operationalDate,
           intent: { type: "SICK_CREW", interpreted: `${crewId} reported unavailable` },
           entities: { crewId, pairingIds: affectedPairings.map((pairing) => pairing.pairingId) },
           summary: result.summary,
@@ -424,25 +490,25 @@ export function createCrewOpsQueryService(graph: OperationalGraph) {
         };
       }
 
-      const delay = extractDelay(request.question);
-      const closure = extractStationClosure(request.question, operationalDate);
+      const delay = extractDelay(question);
+      const closure = extractStationClosure(question, operationalDate);
       if (closure) {
         const result = analyzeDisruption(graph, { type: "STATION_CLOSURE", station: closure.station, startUtc: closure.startUtc, endUtc: closure.endUtc });
         if (!result.success || result.data.kind !== "station") {
           return { success: false, error: { code: "ANALYSIS_FAILED", message: result.success ? "station closure analysis returned an unexpected result" : (result.error ?? result.summary) } };
         }
-        return adaptStationClosure(graph, result.data, result.summary, result.evidence, result.warnings, closure.operationalDate);
+        return adaptStationClosure(graph, result.data, result.summary, result.evidence, result.warnings, closure.operationalDate, operationalDate);
       }
-      const certification = extractCertificationExpiry(request.question, operationalDate, [...new Set(graph.certifications.flatMap((cert) => [cert.certType]))]);
+      const certification = extractCertificationExpiry(question, operationalDate, [...new Set(graph.certifications.flatMap((cert) => [cert.certType]))]);
       if (certification) {
         const result = analyzeDisruption(graph, { type: "CERT_EXPIRY", ...certification });
         if (!result.success || result.data.kind !== "cert") {
           return { success: false, error: { code: "ANALYSIS_FAILED", message: result.success ? "certification expiry analysis returned an unexpected result" : (result.error ?? result.summary) } };
         }
-        return adaptCertificationExpiry(graph, result.data, result.summary, result.evidence, result.warnings);
+        return adaptCertificationExpiry(graph, result.data, result.summary, result.evidence, result.warnings, operationalDate);
       }
       if (!delay) {
-        if (/\b(?:close|closes|closed|closure)\b/i.test(request.question) && /\b\d{1,2}:\d{2}\b/.test(request.question)) {
+        if (/\b(?:close|closes|closed|closure)\b/i.test(question) && /\b\d{1,2}:\d{2}\b/.test(question)) {
           return { success: false, error: { code: "INVALID_REQUEST", message: "Station closure times must be valid UTC HH:MM values in a complete interval." } };
         }
         return {
@@ -488,6 +554,7 @@ export function createCrewOpsQueryService(graph: OperationalGraph) {
       }
       return {
         success: true,
+        operationalDate,
         intent: { type: "DELAY", interpreted: `${delay.flightNo} delayed by ${delay.delayMinutes} minutes` },
         entities: { flightId: result.data.flightId, flightNo: delay.flightNo, origin: flight.depStation, destination: flight.arrStation, delayMinutes: delay.delayMinutes, pairingId: result.data.pairingId, crewIds: result.data.affectedCrew },
         summary: result.summary,

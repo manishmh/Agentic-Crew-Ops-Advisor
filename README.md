@@ -64,6 +64,30 @@ python3 validate.py            # checks data/ (PASS/FAIL with details)
 python3 generate.py            # regenerates everything (seed-stable)
 ```
 
+## Dynamic operational date
+
+The generated September data above is the immutable canonical fixture
+(snapshot `2026-09-14T18:00:00Z`, week 14–20 Sep 2026, 28-day history ending
+14 Sep). At runtime the application rebases this fixture onto any selected
+synthetic snapshot date D (`src/data/rebase.ts`, schema-aware, no disk
+writes, canonical objects never mutated):
+
+- Snapshot becomes D at 18:00 UTC; the operational period becomes D–D+6.
+- The 28-day duty history ends on D; flight/pairing/certification/reserve
+  dates shift by whole calendar days with times of day preserved.
+- Flight IDs embed their date (`DX412-2026-09-15`) and are regenerated with
+  every reference updated; crew and pairing IDs stay stable.
+- Durations, rest gaps, costs, qualifications, and all engineered scenario
+  relationships are unchanged — only the calendar anchor moves.
+
+The UI defaults to today's UTC date, persists the selection in
+`crewops:operational-date:v1`, and sends it as `operationalDate` with every
+`POST /api/crewops/query` request. Omitting the field defaults to today's
+UTC date; malformed dates are a 400; explicit dates outside D–D+6 return a
+clarification naming the usable period. All results carry the
+`operationalDate` they were computed against. These are synthetic dates —
+the UI never claims real airline operations.
+
 ## Deployment
 
 The public product deploys from the repository root to Vercel: the Vite frontend and same-origin Node API handlers ship together. See [deployment instructions](docs/deployment.md) for the build command, required environment variables, and health-check verification.

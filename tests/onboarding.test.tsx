@@ -9,11 +9,16 @@ const startCrewOpsTour = vi.hoisted(() => vi.fn(() => true));
 
 vi.mock("../frontend/src/onboarding/crewOpsTour", () => ({ startCrewOpsTour }));
 
-import { AppShell } from "../frontend/src/app/AppShell.js";
+import { MemoryRouter } from "react-router";
+import { AppRoutes } from "../frontend/src/app/AppRouter.js";
 import { CREWOPS_ONBOARDING_KEY } from "../frontend/src/onboarding/onboardingStorage.js";
 
 function enterCrewOpsWorkspace() {
-  render(<AppShell />);
+  render(
+    <MemoryRouter initialEntries={["/"]}>
+      <AppRoutes />
+    </MemoryRouter>,
+  );
   return userEvent.click(screen.getByRole("button", { name: /open operations workspace/i }));
 }
 

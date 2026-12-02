@@ -7,5 +7,16 @@
     "api/**/*.ts": {
       "includeFiles": "data/**"
     }
-  }
+  },
+  "rewrites": [
+    { "source": "/dashboard", "destination": "/index.html" },
+    { "source": "/timeline", "destination": "/index.html" },
+    { "source": "/day-brief", "destination": "/index.html" },
+    { "source": "/crewops", "destination": "/index.html" },
+    { "source": "/review-queue", "destination": "/index.html" },
+    { "source": "/network", "destination": "/index.html" },
+    { "source": "/profile", "destination": "/index.html" },
+    { "source": "/settings", "destination": "/index.html" },
+    { "source": "/((?!api/|assets/|health$)[^.]+)", "destination": "/index.html" }
+  ]
 }

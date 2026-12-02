@@ -44,7 +44,7 @@ describe("public guided-query interaction contract", () => {
   });
 
   test("AppShell has one operational API call site and no mock-result branch", () => {
-    expect(shellSource.match(/queryAgent\(normalized\)/g)).toHaveLength(1);
+    expect(shellSource.match(/queryAgent\(normalized, \{ operationalDate: submittedDate \}\)/g)).toHaveLength(1);
     expect(shellSource).not.toMatch(/query(?:SickCrew|Delay|StationClosure|CertificationExpiry|MultiSick)\(/);
     expect(workspaceSource).not.toContain("Mock operational");
     expect(workspaceSource).not.toContain("Demo response");
@@ -87,7 +87,8 @@ describe("public guided-query interaction contract", () => {
   });
 
   test("CrewOps uses the compact workspace bar and removes the former tall desk header", () => {
-    expect(shellSource).toContain('workspace === "CrewOps AI"');
+    expect(shellSource).toContain("location.pathname === routes.crewOps");
+    expect(shellSource).toContain("isCrewOps ? (");
     expect(shellSource).toContain('className="date-toolbar crewops-workspace-bar"');
     expect(shellSource).toContain("LIVE OPERATIONS WORKSPACE");
     expect(shellSource).toContain("Crew recovery desk");

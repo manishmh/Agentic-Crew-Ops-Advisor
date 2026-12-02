@@ -2,7 +2,11 @@ import type { OperationalGraph } from "../data/graph.js";
 import type { CrewOpsQueryRequest, CrewOpsQueryResponse } from "../api/crewopsQuery.js";
 import type { PlannerPlan } from "./types.js";
 
-export interface Tier2QueryRunner { query(request: CrewOpsQueryRequest): CrewOpsQueryResponse; }
+export interface Tier2QueryRunner {
+  query(request: CrewOpsQueryRequest): CrewOpsQueryResponse;
+  /** Snapshot date the runner evaluates against when a request omits it. */
+  operationalDate?: string;
+}
 const fail = (code: "INVALID_REQUEST" | "CLARIFICATION_REQUIRED" | "UNSUPPORTED_INTENT", message: string): CrewOpsQueryResponse => ({ success: false, error: { code, message } });
 const isoParts = (value: string): { date: string; time: string } | undefined => {
   const match = value.match(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})(?::\d{2})?Z$/);
